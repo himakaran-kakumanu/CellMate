@@ -85,11 +85,12 @@ footer{padding:24px 0 40px;color:var(--mute);font-size:.88rem;border-top:1px sol
     <div class="chip" id="bchip"><span></span><button class="copy" type="button">Remove</button></div>
     <p class="note">Your file is read in your browser. The sheet names, headers and first rows are sent to the free AI service to answer your request, so do not upload private or sensitive data.</p>
     <div class="tpls"><b>Or start from a template:</b>
+      <button class="copy" data-tpl="inventory">Daily inventory</button>
       <button class="copy" data-tpl="budget">Monthly budget</button>
       <button class="copy" data-tpl="invoice">Invoice</button>
       <button class="copy" data-tpl="grades">Gradebook</button>
     </div>
-    <div class="btnrow"><button class="go" id="buildbtn">Create spreadsheet</button><button class="go" id="dlbtn" style="display:none">Download .xlsx</button></div>
+    <div class="btnrow"><button class="go" id="buildbtn">Create spreadsheet</button><button class="go" id="dlbtn" style="display:none">Download Excel file (.xlsx)</button><button class="copy" id="csvbtn" style="display:none">Download as CSV</button></div>
     <p class="note" id="bstatus" aria-live="polite"></p>
     <div class="pv" id="preview"></div>
   </div>
@@ -222,14 +223,7 @@ $('#askbtn').onclick=async()=>{
   if(!q){out.textContent='Write your question first.';return}
   btn.disabled=true;out.textContent='Working on it...';
   try{
-    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),30000);
-    const r=await fetch('https://text.pollinations.ai/',{method:'POST',signal:ctl.signal,
-      headers:{'content-type':'application/json'},
-      body:JSON.stringify({model:'openai',messages:[{role:'system',content:SYS},{role:'user',content:withRef('a',q)}]})});
-    clearTimeout(t);
-    if(!r.ok)throw new Error('status '+r.status);
-    const txt=(await r.text()).trim();
-    if(!txt)throw new Error('empty reply');
+    const txt=await callAI(SYS,withRef('a',q),30000);
     out.textContent=txt;
   }catch(e){
     const m=localMatches(q);
@@ -248,18 +242,18 @@ function summarize(wb,fname){
     const rg=XLSX.utils.decode_range(ws['!ref']);
     const rows=rg.e.r-rg.s.r+1,cols=rg.e.c-rg.s.c+1;
     out+='\nSheet "'+n+'": '+rows+' rows x '+cols+' columns. First rows (columns from A):\n';
-    for(let r=rg.s.r;r<=Math.min(rg.e.r,rg.s.r+19);r++){
+    for(let r=rg.s.r;r<=Math.min(rg.e.r,rg.s.r+14);r++){
       const line=[];
-      for(let c=rg.s.c;c<=Math.min(rg.e.c,rg.s.c+14);c++){
+      for(let c=rg.s.c;c<=Math.min(rg.e.c,rg.s.c+11);c++){
         const cell=ws[XLSX.utils.encode_cell({r,c})];
         let v=cell?(cell.f?'='+cell.f:(cell.w!=null?cell.w:cell.v)):'';
-        v=String(v==null?'':v).replace(/[\t\r\n]+/g,' ').slice(0,60);
+        v=String(v==null?'':v).replace(/[\t\r\n]+/g,' ').slice(0,40);
         line.push(v);
       }
       out+=(r+1)+': '+line.join(' | ')+'\n';
     }
   });
-  return out.slice(0,6500);
+  return out.slice(0,4000);
 }
 function wireUpload(k){
   const inp=$('#'+k+'f'),chip=$('#'+k+'chip'),label=chip.querySelector('span');
@@ -289,12 +283,53 @@ function withRef(k,q){
   return q+extra+REF[k];
 }
 
+/* ---------- AI call with fallbacks ---------- */
+async function callAI(sys,user,ms){
+  const msgs=[{role:'system',content:sys},{role:'user',content:user}];
+  const compact=user.length>1500?user.slice(0,1500):user;
+  const tries=[
+    ['https://text.pollinations.ai/',{messages:msgs,model:'openai'},'text'],
+    ['https://text.pollinations.ai/',{messages:msgs},'text'],
+    ['https://text.pollinations.ai/openai',{model:'openai',messages:msgs},'json'],
+    ['https://text.pollinations.ai/',{messages:[{role:'system',content:sys},{role:'user',content:compact}],model:'openai'},'text']
+  ];
+  let last='no response';
+  for(const [url,body,kind] of tries){
+    try{
+      const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),ms);
+      const r=await fetch(url,{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+      clearTimeout(t);
+      if(!r.ok){last='status '+r.status;continue}
+      let txt=(await r.text()).trim();
+      if(kind==='json'||(txt.charAt(0)==='{'&&txt.indexOf('"choices"')>0)){
+        try{const j=JSON.parse(txt);txt=((j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||'').trim()}catch(e){}
+      }
+      if(txt)return txt;
+      last='empty reply';
+    }catch(e){last=e.name==='AbortError'?'timed out':e.message}
+  }
+  throw new Error(last);
+}
+function localTpl(q){
+  const t=q.toLowerCase();
+  const map=[['inventory',/inventor|stock|soh|warehouse|item/],['budget',/budget|expense|spend|income|saving/],['invoice',/invoice|bill|quotation|receipt/],['grades',/grade|marks|student|score|class/]];
+  for(const [k,re] of map)if(re.test(t))return k;
+  return null;
+}
+
 /* ---------- Build a sheet ---------- */
 const TPL={
  budget:{title:'Monthly budget',sheets:[{name:'Budget',rows:[['Category','Planned','Actual','Difference'],['Rent',20000,20000,'=B2-C2'],['Groceries',8000,8600,'=B3-C3'],['Transport',3000,2700,'=B4-C4'],['Utilities',2500,2900,'=B5-C5'],['Entertainment',2000,1500,'=B6-C6'],['Savings',10000,10000,'=B7-C7'],['Total','=SUM(B2:B7)','=SUM(C2:C7)','=SUM(D2:D7)']]}]},
  invoice:{title:'Invoice',sheets:[{name:'Invoice',rows:[['Item','Qty','Unit price','Amount'],['Item 1',2,500,'=B2*C2'],['Item 2',1,1200,'=B3*C3'],['Item 3',5,150,'=B4*C4'],['','','Subtotal','=SUM(D2:D4)'],['','','Tax 18%','=D5*0.18'],['','','Total','=D5+D6']]}]},
  grades:{title:'Gradebook',sheets:[{name:'Grades',rows:[['Student','Maths','Science','English','Total','Average','Grade'],['Student A',82,74,91,'=SUM(B2:D2)','=AVERAGE(B2:D2)','=IF(F2>=75,"A",IF(F2>=50,"B","C"))'],['Student B',65,58,70,'=SUM(B3:D3)','=AVERAGE(B3:D3)','=IF(F3>=75,"A",IF(F3>=50,"B","C"))'],['Student C',45,52,48,'=SUM(B4:D4)','=AVERAGE(B4:D4)','=IF(F4>=75,"A",IF(F4>=50,"B","C"))'],['Class average','=AVERAGE(B2:B4)','=AVERAGE(C2:C4)','=AVERAGE(D2:D4)','=AVERAGE(E2:E4)','=AVERAGE(F2:F4)','']]}]}
 };
+TPL.inventory={title:'Daily inventory tracker',sheets:[{name:'Inventory',rows:[['Date','Item code','Item name','Opening stock','Received','Issued','Closing stock','Reorder level','Status'],
+['2026-12-19','A001','Item A',100,20,35,'=D2+E2-F2',40,'=IF(G2<=H2,"Reorder","OK")'],
+['2026-12-19','A002','Item B',60,0,25,'=D3+E3-F3',30,'=IF(G3<=H3,"Reorder","OK")'],
+['2026-12-19','A003','Item C',200,50,80,'=D4+E4-F4',100,'=IF(G4<=H4,"Reorder","OK")'],
+['2026-12-19','A004','Item D',15,10,12,'=D5+E5-F5',20,'=IF(G5<=H5,"Reorder","OK")'],
+['2026-12-19','A005','Item E',80,0,10,'=D6+E6-F6',25,'=IF(G6<=H6,"Reorder","OK")'],
+['Total','','','=SUM(D2:D6)','=SUM(E2:E6)','=SUM(F2:F6)','=SUM(G2:G6)','','']]}]};
 const BSYS='You generate spreadsheet specifications. Reply with ONLY valid JSON, no markdown and no commentary, in this shape: {"title":"short name","sheets":[{"name":"Sheet name","rows":[["Header 1","Header 2"],["text",123,"=B2*2"]]}]}. Rules: the first row of each sheet is the header row. Cells are strings, numbers, or formulas written as strings starting with "=" using English function names and correct cell references for where the cell sits. Add realistic sample rows (5 to 10) and totals or summary formulas where useful. Use at most 5 sheets and 40 rows per sheet. Sheet names have no characters from [ ] : * ? / \\ and are at most 31 characters. Do not use macros or external links.';
 let current=null;
 
@@ -345,13 +380,32 @@ function showPreview(spec){
 }
 function ready(spec){
   current=spec;showPreview(spec);
-  $('#dlbtn').style.display='inline-block';
-  $('#bstatus').textContent='Your spreadsheet is ready. Review the preview, then download it.';
+  $('#dlbtn').style.display='inline-block';$('#csvbtn').style.display='inline-block';
+  $('#bstatus').textContent='Your spreadsheet is ready. Click "Download Excel file" to save it.';
 }
+function saveBlob(blob,name){
+  if(window.navigator&&navigator.msSaveOrOpenBlob){navigator.msSaveOrOpenBlob(blob,name);return}
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=name;a.style.display='none';document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(url);a.remove()},2000);
+}
+function fileBase(){return(current&&current.title||'spreadsheet').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')||'spreadsheet'}
 $('#dlbtn').onclick=()=>{
   if(!current)return;
-  const fname=(current.title||'spreadsheet').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')||'spreadsheet';
-  XLSX.writeFile(buildWb(current),fname+'.xlsx');
+  try{
+    const data=XLSX.write(buildWb(current),{bookType:'xlsx',type:'array'});
+    saveBlob(new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fileBase()+'.xlsx');
+    $('#bstatus').textContent='Downloaded '+fileBase()+'.xlsx. Check your Downloads folder. If nothing appeared, your browser may have blocked it: allow downloads for this site, or use "Download as CSV".';
+  }catch(e){$('#bstatus').textContent='Could not create the Excel file ('+e.message+'). Try "Download as CSV" instead.'}
+};
+$('#csvbtn').onclick=()=>{
+  if(!current)return;
+  try{
+    const wb=buildWb(current),ws=wb.Sheets[wb.SheetNames[0]];
+    const csv=XLSX.utils.sheet_to_csv(ws,{FS:',',blankrows:false});
+    saveBlob(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),fileBase()+'.csv');
+    $('#bstatus').textContent='Downloaded '+fileBase()+'.csv (first sheet only, formulas kept as text).';
+  }catch(e){$('#bstatus').textContent='Could not create the CSV ('+e.message+').'}
 };
 document.querySelectorAll('[data-tpl]').forEach(b=>b.onclick=()=>ready(TPL[b.dataset.tpl]));
 $('#buildbtn').onclick=async()=>{
@@ -360,14 +414,12 @@ $('#buildbtn').onclick=async()=>{
   if(typeof XLSX==='undefined'){st.textContent='The spreadsheet library did not load. Check your connection and reload the page.';return}
   btn.disabled=true;st.textContent='Designing your spreadsheet...';
   try{
-    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),45000);
-    const r=await fetch('https://text.pollinations.ai/',{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json'},
-      body:JSON.stringify({model:'openai',messages:[{role:'system',content:BSYS},{role:'user',content:withRef('b',q)}]})});
-    clearTimeout(t);
-    if(!r.ok)throw new Error('status '+r.status);
-    ready(parseSpec(await r.text()));
+    const txt=await callAI(BSYS,withRef('b',q),45000);
+    ready(parseSpec(txt));
   }catch(e){
-    st.textContent='Could not generate that sheet ('+e.message+'). Try again, shorten the request, or start from a template above.';
+    const k=localTpl(q);
+    if(k){ready(TPL[k]);st.textContent='The AI service did not respond ('+e.message+'), so this is the closest built-in template. Edit the columns in Excel after downloading, or try again in a minute.'}
+    else st.textContent='Could not generate that sheet ('+e.message+'). Try again, shorten the request, or start from a template above.';
   }finally{btn.disabled=false}
 };
 </script>
