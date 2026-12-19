@@ -49,6 +49,7 @@ label{display:block;font-weight:600;margin:14px 0 6px;font-size:.92rem}
 .note{font-size:.88rem;color:var(--mute);margin-top:8px}
 #answer{white-space:pre-wrap;margin-top:18px;background:var(--cell);border:1px solid var(--line);border-left:4px solid var(--green);padding:16px;display:none}
 #answer.on{display:block}
+.pv{margin-top:18px}.pv h4{margin:16px 0 6px}.pv td:first-child{font:inherit;color:inherit;white-space:normal}.pv td.f{font:.85rem 'IBM Plex Mono',monospace;color:var(--green-d)}.pv .scroll{max-height:380px;overflow:auto}.tpls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}.btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}button.go[disabled]{opacity:.6;cursor:wait}
 footer{padding:24px 0 40px;color:var(--mute);font-size:.88rem;border-top:1px solid var(--line)}
 @media (min-width:700px){.grid.two{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -64,12 +65,30 @@ footer{padding:24px 0 40px;color:var(--mute);font-size:.88rem;border-top:1px sol
 
 <nav role="tablist" aria-label="Sections">
   <button role="tab" aria-selected="true" data-t="formulas">Formulas</button>
+  <button role="tab" aria-selected="false" data-t="build">Build a sheet</button>
   <button role="tab" aria-selected="false" data-t="errors">Error decoder</button>
   <button role="tab" aria-selected="false" data-t="keys">Shortcuts</button>
   <button role="tab" aria-selected="false" data-t="ask">Ask AI</button>
 </nav>
 
 <section class="tab on" id="formulas"><div class="grid two" id="list"></div></section>
+
+<section class="tab" id="build">
+  <div class="card">
+    <h3>Describe the spreadsheet you need</h3>
+    <p>Say what it should track, which columns you want, and what to calculate. You get a real .xlsx file with working formulas.</p>
+    <label for="bp">Your requirements</label>
+    <textarea id="bp" placeholder="A monthly expense tracker with date, category, amount and payment method, a total row, and a second sheet that sums spending by category."></textarea>
+    <div class="tpls"><b>Or start from a template:</b>
+      <button class="copy" data-tpl="budget">Monthly budget</button>
+      <button class="copy" data-tpl="invoice">Invoice</button>
+      <button class="copy" data-tpl="grades">Gradebook</button>
+    </div>
+    <div class="btnrow"><button class="go" id="buildbtn">Create spreadsheet</button><button class="go" id="dlbtn" style="display:none">Download .xlsx</button></div>
+    <p class="note" id="bstatus" aria-live="polite"></p>
+    <div class="pv" id="preview"></div>
+  </div>
+</section>
 
 <section class="tab" id="errors"><div class="scroll"><table><thead><tr><th>Error</th><th>What it means</th><th>How to fix it</th></tr></thead><tbody id="errbody"></tbody></table></div></section>
 
@@ -90,6 +109,7 @@ footer{padding:24px 0 40px;color:var(--mute);font-size:.88rem;border-top:1px sol
 <footer>Formulas work in Excel 2021 and Microsoft 365 unless noted. Replace the ranges with your own.</footer>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const F=[
 ['Lookup','Look up a value (modern)','XLOOKUP finds a match in one column and returns from another. Replaces VLOOKUP.','=XLOOKUP(E2,A:A,C:C,"Not found")','lookup find match vlookup xlookup search'],
@@ -206,6 +226,88 @@ $('#askbtn').onclick=async()=>{
     const m=localMatches(q);
     out.textContent='The AI service is busy right now, so try again in a minute.'+
       (m.length?'\n\nMeanwhile, these built-in solutions may help:\n\n'+m.map(r=>r[1]+'\n'+r[3]+'\n'+r[2]).join('\n\n'):'');
+  }finally{btn.disabled=false}
+};
+
+/* ---------- Build a sheet ---------- */
+const TPL={
+ budget:{title:'Monthly budget',sheets:[{name:'Budget',rows:[['Category','Planned','Actual','Difference'],['Rent',20000,20000,'=B2-C2'],['Groceries',8000,8600,'=B3-C3'],['Transport',3000,2700,'=B4-C4'],['Utilities',2500,2900,'=B5-C5'],['Entertainment',2000,1500,'=B6-C6'],['Savings',10000,10000,'=B7-C7'],['Total','=SUM(B2:B7)','=SUM(C2:C7)','=SUM(D2:D7)']]}]},
+ invoice:{title:'Invoice',sheets:[{name:'Invoice',rows:[['Item','Qty','Unit price','Amount'],['Item 1',2,500,'=B2*C2'],['Item 2',1,1200,'=B3*C3'],['Item 3',5,150,'=B4*C4'],['','','Subtotal','=SUM(D2:D4)'],['','','Tax 18%','=D5*0.18'],['','','Total','=D5+D6']]}]},
+ grades:{title:'Gradebook',sheets:[{name:'Grades',rows:[['Student','Maths','Science','English','Total','Average','Grade'],['Student A',82,74,91,'=SUM(B2:D2)','=AVERAGE(B2:D2)','=IF(F2>=75,"A",IF(F2>=50,"B","C"))'],['Student B',65,58,70,'=SUM(B3:D3)','=AVERAGE(B3:D3)','=IF(F3>=75,"A",IF(F3>=50,"B","C"))'],['Student C',45,52,48,'=SUM(B4:D4)','=AVERAGE(B4:D4)','=IF(F4>=75,"A",IF(F4>=50,"B","C"))'],['Class average','=AVERAGE(B2:B4)','=AVERAGE(C2:C4)','=AVERAGE(D2:D4)','=AVERAGE(E2:E4)','=AVERAGE(F2:F4)','']]}]}
+};
+const BSYS='You generate spreadsheet specifications. Reply with ONLY valid JSON, no markdown and no commentary, in this shape: {"title":"short name","sheets":[{"name":"Sheet name","rows":[["Header 1","Header 2"],["text",123,"=B2*2"]]}]}. Rules: the first row of each sheet is the header row. Cells are strings, numbers, or formulas written as strings starting with "=" using English function names and correct cell references for where the cell sits. Add realistic sample rows (5 to 10) and totals or summary formulas where useful. Use at most 5 sheets and 40 rows per sheet. Sheet names have no characters from [ ] : * ? / \\ and are at most 31 characters. Do not use macros or external links.';
+let current=null;
+
+function parseSpec(txt){
+  const a=txt.indexOf('{'),b=txt.lastIndexOf('}');
+  if(a<0||b<a)throw new Error('no JSON found');
+  const spec=JSON.parse(txt.slice(a,b+1));
+  if(!spec.sheets||!Array.isArray(spec.sheets)||!spec.sheets.length)throw new Error('no sheets');
+  return spec;
+}
+function buildWb(spec){
+  const wb=XLSX.utils.book_new(),used=new Set();
+  spec.sheets.slice(0,8).forEach((sh,i)=>{
+    const rows=(sh.rows||[]).slice(0,200).map(r=>(Array.isArray(r)?r:[r]).map(v=>v==null?'':v));
+    const ws=XLSX.utils.aoa_to_sheet(rows);
+    Object.keys(ws).forEach(k=>{
+      if(k[0]==='!')return;
+      const c=ws[k];
+      if(c.t==='s'&&typeof c.v==='string'&&c.v.charAt(0)==='='&&c.v.length>1){ws[k]={t:'n',f:c.v.slice(1)}}
+    });
+    const widths=[];
+    rows.forEach(r=>r.forEach((v,j)=>{const l=String(v).charAt(0)==='='?10:String(v).length;widths[j]=Math.max(widths[j]||8,Math.min(l+3,45))}));
+    ws['!cols']=widths.map(w=>({wch:w}));
+    let name=String(sh.name||'Sheet'+(i+1)).replace(/[\[\]:*?\/\\]/g,'').slice(0,31)||'Sheet'+(i+1);
+    while(used.has(name.toLowerCase()))name=name.slice(0,28)+'_'+(i+1);
+    used.add(name.toLowerCase());
+    XLSX.utils.book_append_sheet(wb,ws,name);
+  });
+  wb.Workbook={CalcPr:{fullCalcOnLoad:true}};
+  return wb;
+}
+function showPreview(spec){
+  const box=$('#preview');box.innerHTML='';
+  spec.sheets.slice(0,8).forEach(sh=>{
+    box.append(mk('h4','',sh.name||'Sheet'));
+    const wrap=mk('div','scroll'),t=mk('table'),body=mk('tbody');
+    (sh.rows||[]).slice(0,30).forEach((r,ri)=>{
+      const tr=mk('tr');
+      (Array.isArray(r)?r:[r]).forEach(v=>{
+        const isF=typeof v==='string'&&v.charAt(0)==='=';
+        const td=mk(ri===0?'th':'td',isF?'f':'',v==null?'':v);tr.append(td);
+      });
+      body.append(tr);
+    });
+    t.append(body);wrap.append(t);box.append(wrap);
+  });
+  box.append(mk('p','note','Cells in green are formulas. Excel calculates their values when you open the file.'));
+}
+function ready(spec){
+  current=spec;showPreview(spec);
+  $('#dlbtn').style.display='inline-block';
+  $('#bstatus').textContent='Your spreadsheet is ready. Review the preview, then download it.';
+}
+$('#dlbtn').onclick=()=>{
+  if(!current)return;
+  const fname=(current.title||'spreadsheet').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')||'spreadsheet';
+  XLSX.writeFile(buildWb(current),fname+'.xlsx');
+};
+document.querySelectorAll('[data-tpl]').forEach(b=>b.onclick=()=>ready(TPL[b.dataset.tpl]));
+$('#buildbtn').onclick=async()=>{
+  const q=$('#bp').value.trim(),btn=$('#buildbtn'),st=$('#bstatus');
+  if(!q){st.textContent='Describe the spreadsheet you need first.';return}
+  if(typeof XLSX==='undefined'){st.textContent='The spreadsheet library did not load. Check your connection and reload the page.';return}
+  btn.disabled=true;st.textContent='Designing your spreadsheet...';
+  try{
+    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),45000);
+    const r=await fetch('https://text.pollinations.ai/',{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json'},
+      body:JSON.stringify({model:'openai',messages:[{role:'system',content:BSYS},{role:'user',content:q}]})});
+    clearTimeout(t);
+    if(!r.ok)throw new Error('status '+r.status);
+    ready(parseSpec(await r.text()));
+  }catch(e){
+    st.textContent='Could not generate that sheet ('+e.message+'). Try again, shorten the request, or start from a template above.';
   }finally{btn.disabled=false}
 };
 </script>
