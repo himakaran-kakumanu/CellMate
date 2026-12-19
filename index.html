@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cellmate – Excel help</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f6f2;--cell:#fff;--line:#d3dcd0;--ink:#1c2a22;--mute:#5d6e63;--green:#1d6f42;--green-d:#14522f;--hl:#e3f1e7;--warn:#a4410f;--sel:#cfe6d6}
+@media (prefers-color-scheme:dark){:root{--bg:#141b17;--cell:#1b2420;--line:#2f3d35;--ink:#e6efe9;--mute:#98aa9f;--green:#5bbd85;--green-d:#8fd6ab;--hl:#22342a;--warn:#f0a070;--sel:#2c4a38}}
+*{box-sizing:border-box}
+html{scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'IBM Plex Sans',system-ui,sans-serif;
+ background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:44px 28px;background-attachment:fixed}
+body::before{content:"";position:fixed;inset:0;background:var(--bg);opacity:.86;z-index:-1}
+.wrap{max-width:980px;margin:0 auto;padding:0 20px}
+header{padding:48px 0 24px}
+h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:0 0 10px;font-weight:600;letter-spacing:-.02em}
+header p{margin:0;color:var(--mute);max-width:56ch}
+.fbar{display:flex;align-items:stretch;border:2px solid var(--green);background:var(--cell);margin:26px 0 0;border-radius:3px}
+.fbar span{background:var(--green);color:#fff;padding:0 14px;display:flex;align-items:center;font:italic 500 1.05rem 'IBM Plex Mono',monospace}
+.fbar input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;padding:14px;outline:none}
+nav{display:flex;gap:0;margin:28px 0 0;border-bottom:2px solid var(--green);overflow-x:auto}
+nav button{border:1px solid var(--line);border-bottom:0;background:var(--cell);color:var(--mute);padding:10px 18px;font:500 .95rem inherit;font-family:inherit;cursor:pointer;white-space:nowrap}
+nav button[aria-selected=true]{background:var(--green);color:#fff;border-color:var(--green)}
+nav button:focus-visible,.copy:focus-visible,button.go:focus-visible{outline:3px solid var(--green-d);outline-offset:2px}
+section.tab{display:none;padding:24px 0 60px}
+section.tab.on{display:block}
+.grid{display:grid;gap:14px}
+.card{background:var(--cell);border:1px solid var(--line);border-radius:3px;padding:16px 18px}
+.card h3{margin:0 0 4px;font-size:1.05rem}
+.card p{margin:0 0 10px;color:var(--mute);font-size:.95rem}
+.cat{font-size:.82rem;color:var(--green-d);font-weight:600}
+.code{display:flex;gap:8px;align-items:flex-start;background:var(--hl);border-left:4px solid var(--green);padding:10px 12px}
+.code code{flex:1;font:500 .9rem/1.5 'IBM Plex Mono',monospace;overflow-wrap:anywhere}
+.copy,button.go{border:1px solid var(--green);background:var(--cell);color:var(--green-d);padding:5px 12px;font:500 .85rem 'IBM Plex Sans',sans-serif;cursor:pointer;border-radius:3px}
+.copy:hover,button.go:hover{background:var(--green);color:#fff}
+button.go{background:var(--green);color:#fff;padding:10px 20px;font-size:1rem}
+.empty{padding:30px;text-align:center;color:var(--mute);border:1px dashed var(--line);background:var(--cell)}
+table{width:100%;border-collapse:collapse;background:var(--cell);font-size:.95rem}
+th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+th{background:var(--hl)}
+td:first-child{font:500 .9rem 'IBM Plex Mono',monospace;white-space:nowrap;color:var(--warn)}
+.scroll{overflow-x:auto}
+textarea,input.key,input.model{width:100%;border:1px solid var(--line);background:var(--cell);color:var(--ink);font:inherit;padding:12px;border-radius:3px}
+textarea{min-height:120px;resize:vertical}
+label{display:block;font-weight:600;margin:14px 0 6px;font-size:.92rem}
+.note{font-size:.88rem;color:var(--mute);margin-top:8px}
+#answer{white-space:pre-wrap;margin-top:18px;background:var(--cell);border:1px solid var(--line);border-left:4px solid var(--green);padding:16px;display:none}
+#answer.on{display:block}
+footer{padding:24px 0 40px;color:var(--mute);font-size:.88rem;border-top:1px solid var(--line)}
+@media (min-width:700px){.grid.two{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Cellmate</h1>
+  <p>Find the right Excel formula, decode an error, learn a shortcut, or ask an AI to fix your spreadsheet problem.</p>
+  <div class="fbar"><span>fx</span><input id="q" type="search" placeholder="What do you want to do? e.g. sum if, lookup, remove duplicates" aria-label="Search Excel solutions" autocomplete="off"></div>
+</header>
+
+<nav role="tablist" aria-label="Sections">
+  <button role="tab" aria-selected="true" data-t="formulas">Formulas</button>
+  <button role="tab" aria-selected="false" data-t="errors">Error decoder</button>
+  <button role="tab" aria-selected="false" data-t="keys">Shortcuts</button>
+  <button role="tab" aria-selected="false" data-t="ask">Ask AI</button>
+</nav>
+
+<section class="tab on" id="formulas"><div class="grid two" id="list"></div></section>
+
+<section class="tab" id="errors"><div class="scroll"><table><thead><tr><th>Error</th><th>What it means</th><th>How to fix it</th></tr></thead><tbody id="errbody"></tbody></table></div></section>
+
+<section class="tab" id="keys"><div class="scroll"><table><thead><tr><th>Shortcut</th><th>Action</th><th>Mac</th></tr></thead><tbody id="keybody"></tbody></table></div></section>
+
+<section class="tab" id="ask">
+  <div class="card">
+    <h3>Ask about any Excel problem</h3>
+    <p>Describe your data and what you want. Mention column letters and sample values for the best answer.</p>
+    <label for="prompt">Your question</label>
+    <textarea id="prompt" placeholder="Column A has names, column B has sales. I want the top 3 salespeople in a separate list."></textarea>
+    <label for="key">Your Anthropic API key</label>
+    <input class="key" id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
+    <label for="model">Model</label>
+    <input class="model" id="model" value="claude-sonnet-4-5">
+    <p class="note">Your key stays in this browser only (localStorage) and is sent straight to Anthropic. Never share a site where you have saved a key, and use a key with a spending limit.</p>
+    <p><button class="go" id="askbtn">Get answer</button></p>
+    <div id="answer" aria-live="polite"></div>
+  </div>
+</section>
+
+<footer>Formulas work in Excel 2021 and Microsoft 365 unless noted. Replace the ranges with your own.</footer>
+</div>
+
+<script>
+const F=[
+['Lookup','Look up a value (modern)','XLOOKUP finds a match in one column and returns from another. Replaces VLOOKUP.','=XLOOKUP(E2,A:A,C:C,"Not found")','lookup find match vlookup xlookup search'],
+['Lookup','VLOOKUP (older versions)','Works in every Excel version. The last 0 means exact match.','=VLOOKUP(E2,A:C,3,FALSE)','vlookup lookup find column'],
+['Lookup','Look up to the left or by two criteria','INDEX/MATCH returns from any column, and handles two conditions.','=INDEX(C:C,MATCH(1,(A:A=E2)*(B:B=F2),0))','index match two criteria left multiple'],
+['Sum','Sum with one condition','Adds numbers in B where A equals the value in E2.','=SUMIF(A:A,E2,B:B)','sumif sum if condition total'],
+['Sum','Sum with several conditions','Adds C where A matches and B is above 100.','=SUMIFS(C:C,A:A,E2,B:B,">100")','sumifs multiple criteria conditions total'],
+['Sum','Sum by month','Totals values in B for a given month and year using dates in A.','=SUMPRODUCT((MONTH(A2:A100)=1)*(YEAR(A2:A100)=2026)*B2:B100)','month sum date year group'],
+['Count','Count cells that meet a condition','Counts cells in A equal to "Paid".','=COUNTIF(A:A,"Paid")','countif count conditional'],
+['Count','Count unique values','Counts distinct entries in A2:A100.','=COUNTA(UNIQUE(A2:A100))','unique distinct count duplicates'],
+['Count','Count blank cells','Counts empty cells in a range.','=COUNTBLANK(A2:A100)','blank empty count missing'],
+['Logic','If / else','Returns one result if the test is true, another if not.','=IF(B2>=50,"Pass","Fail")','if else condition logic pass fail'],
+['Logic','Several outcomes without nesting','IFS checks conditions in order. The last TRUE works as "else".','=IFS(B2>=90,"A",B2>=75,"B",B2>=50,"C",TRUE,"F")','ifs grade nested if multiple'],
+['Logic','Hide errors','Shows a friendly value instead of #N/A, #DIV/0! and others.','=IFERROR(A2/B2,"")','iferror error hide divide blank'],
+['Text','Join text from cells','TEXTJOIN adds a separator and can skip blanks.','=TEXTJOIN(", ",TRUE,A2:A10)','concat join textjoin combine merge text'],
+['Text','Split first and last name','Takes text before and after the first space.','=LEFT(A2,FIND(" ",A2)-1)  and  =MID(A2,FIND(" ",A2)+1,99)','split left mid find name separate'],
+['Text','Split text by a delimiter','TEXTSPLIT spreads text across cells (Microsoft 365).','=TEXTSPLIT(A2,",")','split delimiter comma textsplit'],
+['Text','Clean extra spaces','Removes leading, trailing and double spaces.','=TRIM(A2)','trim spaces clean whitespace'],
+['Text','Change text case','PROPER capitalizes each word. Use UPPER or LOWER for the others.','=PROPER(A2)','proper upper lower case capital'],
+['Dates','Days between two dates','Number of days from A2 to B2.','=B2-A2','date days between difference'],
+['Dates','Age or years of service','Complete years between a date and today.','=DATEDIF(A2,TODAY(),"Y")','age datedif years birthday service'],
+['Dates','Working days between dates','Counts weekdays, with an optional holiday list.','=NETWORKDAYS(A2,B2,H2:H10)','workdays networkdays business weekdays'],
+['Dates','Last day of the month','Returns the month-end date for a date in A2.','=EOMONTH(A2,0)','eomonth month end last day'],
+['Data','Remove duplicates with a formula','Returns each value once (Microsoft 365).','=UNIQUE(A2:A100)','unique duplicate remove distinct'],
+['Data','Sort a list','Sorts A2:B100 by the second column, largest first.','=SORT(A2:B100,2,-1)','sort order rank list'],
+['Data','Filter rows by a condition','Returns only rows where column B is above 100.','=FILTER(A2:C100,B2:B100>100,"No match")','filter rows condition extract'],
+['Data','Rank values','Position of B2 within B2:B100, largest = 1.','=RANK.EQ(B2,$B$2:$B$100,0)','rank top order position'],
+['Data','Top 3 values','Returns the 3 largest numbers. Change the 3 for any count.','=LARGE(B2:B100,{1,2,3})','top largest biggest n'],
+['Math','Percentage of total','Share of one value in the column total. Format as %.','=B2/SUM($B$2:$B$100)','percent percentage share total'],
+['Math','Percentage change','Growth from the old value in B2 to the new value in C2.','=(C2-B2)/B2','percent change growth increase decrease'],
+['Math','Average ignoring zeros','Averages only numbers above zero.','=AVERAGEIF(B2:B100,">0")','average mean ignore zero averageif'],
+['Math','Round to nearest','Round to 2 decimals. MROUND(A2,5) rounds to a multiple of 5.','=ROUND(A2,2)','round decimal mround ceiling'],
+['Tools','Highlight duplicates','Home > Conditional Formatting > Highlight Cells Rules > Duplicate Values. For a custom rule use this formula.','=COUNTIF($A$2:$A$100,A2)>1','highlight duplicate conditional formatting color'],
+['Tools','Dropdown list in a cell','Data > Data Validation > Allow: List, then enter the source.','Yes,No,Maybe','dropdown list validation select'],
+['Tools','Combine two sheets by key','Pull a column from another sheet by matching an ID.','=XLOOKUP(A2,Sheet2!A:A,Sheet2!C:C,"")','merge combine sheets another sheet link']
+];
+const E=[
+['#N/A','A lookup value was not found.','Check spelling, trailing spaces (use TRIM), and that numbers are not stored as text. Wrap in IFERROR or give XLOOKUP a "not found" value.'],
+['#VALUE!','Wrong type of value, such as text in a math formula.','Look for text, spaces or dates stored as text in the cells. Use VALUE() or Data > Text to Columns to convert.'],
+['#REF!','A referenced cell or sheet was deleted.','Undo the delete or rewrite the reference. Check for removed rows, columns or sheets.'],
+['#DIV/0!','The formula divides by zero or by an empty cell.','Use =IF(B2=0,"",A2/B2) or =IFERROR(A2/B2,"").'],
+['#NAME?','Excel does not recognize a name or function.','Check function spelling, missing quotes around text, and whether your Excel version supports the function.'],
+['#NUM!','An invalid number or a result too large or small.','Check arguments such as the square root of a negative number or an iterative function that failed.'],
+['#NULL!','A space was used where a comma or colon belongs.','Use a colon for ranges (A1:A5) and a comma between separate references.'],
+['#SPILL!','A dynamic array cannot fill the cells below it.','Clear the cells in the spill range, or unmerge cells there.'],
+['#####','The column is too narrow, or a date or time is negative.','Widen the column. Check that date results are not negative.'],
+['Circular reference','A formula refers to its own cell.','Formulas > Error Checking > Circular References. Move the formula or change the range.']
+];
+const K=[
+['Ctrl + Arrow','Jump to the edge of the data','Cmd + Arrow'],
+['Ctrl + Shift + L','Turn filters on or off','Cmd + Shift + F'],
+['Ctrl + T','Turn a range into a table','Cmd + T'],
+['Ctrl + ;','Insert today\'s date','Ctrl + ;'],
+['Ctrl + Shift + ;','Insert current time','Cmd + ;'],
+['F4','Toggle absolute reference ($A$1)','Cmd + T'],
+['Alt + =','AutoSum selected cells','Cmd + Shift + T'],
+['Ctrl + D / Ctrl + R','Fill down / fill right','Cmd + D / Cmd + R'],
+['Ctrl + Shift + $ / %','Currency / percent format','Ctrl + Shift + $ / %'],
+['Ctrl + 1','Format Cells dialog','Cmd + 1'],
+['Ctrl + Space / Shift + Space','Select column / row','Ctrl + Space / Shift + Space'],
+['Ctrl + Alt + V','Paste Special','Cmd + Ctrl + V'],
+['Alt + Enter','New line inside a cell','Ctrl + Option + Return'],
+['F2','Edit the active cell','Ctrl + U'],
+['Ctrl + `','Show formulas instead of values','Ctrl + `']
+];
+const $=s=>document.querySelector(s);
+const mk=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+
+function render(term){
+  const list=$('#list');list.innerHTML='';
+  const words=term.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits=F.filter(r=>{const h=(r.join(' ')).toLowerCase();return words.every(w=>h.includes(w))});
+  if(!hits.length){const d=mk('div','empty','No formula matches that. Try different words, or use the Ask AI tab.');d.style.gridColumn='1/-1';list.append(d);return}
+  hits.forEach(r=>{
+    const c=mk('div','card');
+    c.append(mk('div','cat',r[0]),mk('h3','',r[1]),mk('p','',r[2]));
+    const box=mk('div','code'),code=mk('code','',r[3]),b=mk('button','copy','Copy');
+    b.onclick=()=>{navigator.clipboard.writeText(r[3]).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1400)}).catch(()=>{b.textContent='Select and copy'})};
+    box.append(code,b);c.append(box);list.append(c);
+  });
+}
+function table(id,rows){const tb=$(id);rows.forEach(r=>{const tr=mk('tr');r.forEach(v=>tr.append(mk('td','',v)));tb.append(tr)})}
+table('#errbody',E);table('#keybody',K);
+render('');
+
+$('#q').addEventListener('input',e=>{render(e.target.value);show('formulas')});
+function show(id){
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id));
+  document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id===id));
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+
+try{$('#key').value=localStorage.getItem('cm_key')||'';$('#model').value=localStorage.getItem('cm_model')||$('#model').value}catch(e){}
+
+$('#askbtn').onclick=async()=>{
+  const out=$('#answer'),q=$('#prompt').value.trim(),key=$('#key').value.trim(),model=$('#model').value.trim();
+  out.classList.add('on');
+  if(!q){out.textContent='Write your question first.';return}
+  if(!key){out.textContent='Paste your Anthropic API key to use this feature. The rest of the site works without one.';return}
+  try{localStorage.setItem('cm_key',key);localStorage.setItem('cm_model',model)}catch(e){}
+  out.textContent='Working on it...';
+  try{
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{
+      'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model,max_tokens:1500,
+        system:'You are an Excel expert. Give the exact formula or steps first, then a short explanation. Use Excel 365 functions but mention a fallback for older versions. Use the column letters the user gives. Ask for missing details only if essential.',
+        messages:[{role:'user',content:q}]})});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.error&&d.error.message||('Request failed ('+r.status+')'));
+    out.textContent=d.content.filter(b=>b.type==='text').map(b=>b.text).join('\n');
+  }catch(e){out.textContent='Could not get an answer: '+e.message+'. Check your key and model name.'}
+};
+</script>
+</body>
+</html>
