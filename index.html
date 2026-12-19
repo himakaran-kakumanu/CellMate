@@ -84,6 +84,7 @@ footer{padding:24px 0 40px;color:var(--mute);font-size:.88rem;border-top:1px sol
     <input type="file" id="bf" accept=".xlsx,.xlsm,.xls,.csv">
     <div class="chip" id="bchip"><span></span><button class="copy" type="button">Remove</button></div>
     <p class="note">Your file is read in your browser. The sheet names, headers and first rows are sent to the free AI service to answer your request, so do not upload private or sensitive data.</p>
+    <p class="note">With a file attached, your request is applied to the real file. Try: "add a Total column", "add a totals row", "summary by Category", "sort by Date descending", "remove duplicates", "blank template with 30 rows". Other requests go to the AI.</p>
     <div class="tpls"><b>Or start from a template:</b>
       <button class="copy" data-tpl="inventory">Daily inventory</button>
       <button class="copy" data-tpl="budget">Monthly budget</button>
@@ -233,7 +234,7 @@ $('#askbtn').onclick=async()=>{
 };
 
 /* ---------- Reference file upload ---------- */
-const REF={a:null,b:null};
+const REF={a:null,b:null};let RW=null;
 function summarize(wb,fname){
   let out='Reference file "'+fname+'" ('+wb.SheetNames.length+' sheet'+(wb.SheetNames.length>1?'s':'')+'). Formulas are shown starting with =.\n';
   wb.SheetNames.slice(0,5).forEach(n=>{
@@ -257,7 +258,7 @@ function summarize(wb,fname){
 }
 function wireUpload(k){
   const inp=$('#'+k+'f'),chip=$('#'+k+'chip'),label=chip.querySelector('span');
-  const clear=()=>{REF[k]=null;inp.value='';chip.classList.remove('on')};
+  const clear=()=>{REF[k]=null;if(k==='b')RW=null;inp.value='';chip.classList.remove('on')};
   chip.querySelector('button').onclick=clear;
   inp.onchange=()=>{
     const f=inp.files[0];if(!f)return;
@@ -267,7 +268,7 @@ function wireUpload(k){
     rd.onload=()=>{
       try{
         const wb=XLSX.read(new Uint8Array(rd.result),{type:'array'});
-        REF[k]=summarize(wb,f.name);
+        REF[k]=summarize(wb,f.name);if(k==='b')RW=readFull(wb,f.name);
         label.textContent='Attached: '+f.name+' ('+wb.SheetNames.length+' sheet'+(wb.SheetNames.length>1?'s':'')+')';
         chip.classList.add('on');
       }catch(e){clear();alert('That file could not be read. Use .xlsx, .xls or .csv.')}
@@ -279,8 +280,118 @@ function wireUpload(k){
 wireUpload('a');wireUpload('b');
 function withRef(k,q){
   if(!REF[k])return q;
-  const extra=k==='b'?'\n\nA reference file is attached below. Base the new spreadsheet on its structure and data. If I ask you to fix, change or extend it, return the complete updated sheets. Only the first rows are shown, so use realistic sample data for the rest.\n\n':'\n\nThe user attached this spreadsheet for reference:\n\n';
+  const extra=k==='b'?'\n\nA reference file is attached below. Base the new spreadsheet on its structure and data, and keep the same column headers and order unless I ask otherwise. If I ask you to fix, change or extend it, return the complete updated sheets. Only the first rows are shown, so use realistic sample data for the rest.\n\n':'\n\nThe user attached this spreadsheet for reference:\n\n';
   return q+extra+REF[k];
+}
+
+/* ---------- Reference-file engine: works on the real uploaded data ---------- */
+const isF=v=>typeof v==='string'&&v.length>1&&v.charAt(0)==='=';
+const CL=n=>XLSX.utils.encode_col(n);
+const shiftF=(f,d)=>f.replace(/(?<![A-Za-z_])(\$?[A-Z]{1,3})(\$?)(\d+)(?![\d(])/g,(m,c,a,r)=>a?m:c+(+r+d));
+function cv(c){
+  if(!c)return '';if(c.f)return '='+c.f;
+  if(c.t==='n'&&c.z&&c.w!=null){try{if(XLSX.SSF.is_date(c.z))return c.w}catch(e){}}
+  return c.v==null?'':c.v;
+}
+function readFull(wb,name){
+  return{name,sheets:wb.SheetNames.slice(0,6).map(n=>{
+    const ws=wb.Sheets[n],rows=[];
+    if(ws&&ws['!ref']){
+      const rg=XLSX.utils.decode_range(ws['!ref']);
+      for(let r=0;r<=Math.min(rg.e.r,1999);r++){const row=[];for(let c=0;c<=Math.min(rg.e.c,39);c++)row.push(cv(ws[XLSX.utils.encode_cell({r,c})]));rows.push(row)}
+    }
+    while(rows.length&&rows[rows.length-1].every(v=>v===''))rows.pop();
+    return{name:n,rows};
+  })};
+}
+function refCopy(){return{title:RW.name.replace(/\.[^.]+$/,'')+' copy',sheets:RW.sheets.map(x=>({name:x.name,rows:x.rows}))}}
+function analyze(rows){
+  const w=Math.max(1,...rows.map(r=>r.length));
+  rows=rows.map(r=>{const x=r.slice();while(x.length<w)x.push('');return x});
+  let h=0;
+  for(let i=0;i<Math.min(rows.length,15);i++){const ne=rows[i].filter(v=>v!=='');if(ne.length>=Math.max(2,w*.5)&&ne.every(v=>typeof v==='string'&&!isF(v))){h=i;break}}
+  let e=rows.length;
+  for(let i=h+1;i<rows.length;i++)if(rows[i].some(v=>typeof v==='string'&&!isF(v)&&/^\s*(grand\s*)?total/i.test(v))){e=i;break}
+  return{w,pre:rows.slice(0,h+1),data:rows.slice(h+1,e),foot:rows.slice(e)};
+}
+function numCols(data,w){
+  const o=[];
+  for(let c=0;c<w;c++){const v=data.map(r=>r[c]).filter(x=>x!=='');if(v.length&&v.filter(x=>typeof x==='number'||isF(x)).length/v.length>=.6)o.push(c)}
+  return o;
+}
+function refBuild(q){
+  const d=q.toLowerCase(),done=[];
+  const sheets=RW.sheets.map(x=>({name:x.name,rows:x.rows.map(r=>r.slice())}));
+  if(!sheets.length)return null;
+  let mi=0;sheets.forEach((x,i)=>{if(x.rows.length>sheets[mi].rows.length)mi=i});
+  const ms=sheets[mi],A=analyze(ms.rows),pre=A.pre;let w=A.w,foot=A.foot;
+  const hdr=pre[pre.length-1],hl=hdr.map(x=>String(x).toLowerCase()),first=pre.length+1;
+  let items=A.data.map((r,i)=>({r,o:first+i})),changed=false,m;
+  const blankFrom=(t,n)=>Array.from({length:n},(_,i)=>({r:t?t.r.map(v=>isF(v)?v:''):Array(w).fill(''),o:t?t.o:first}));
+  if(/\b(trim|clean\s*(up)?\s*(the\s*)?(spaces|data))\b/.test(d)){items.forEach(it=>it.r=it.r.map(v=>typeof v==='string'&&!isF(v)?v.trim().replace(/\s+/g,' '):v));done.push('trimmed extra spaces')}
+  if(/duplicate/.test(d)&&/(remov|delet|drop|clean|dedup|unique)/.test(d)){
+    const seen=new Set(),n=items.length;
+    items=items.filter(it=>{const k=it.r.map(v=>isF(v)?'':v).join('|');if(seen.has(k))return false;seen.add(k);return true});
+    changed=changed||items.length!==n;done.push('removed '+(n-items.length)+' duplicate rows');
+  }
+  if(m=/sort(?:ed)?\s+(?:it\s+)?(?:by|on)\s+([a-z0-9 ]+)/.exec(d)){
+    const c=hl.findIndex(x=>x&&m[1].includes(x));
+    if(c>=0){const desc=/desc|highest|largest|high to low|newest|latest|z to a/.test(d)?-1:1;
+      items.sort((a,b)=>{const x=a.r[c],y=b.r[c];return desc*((typeof x==='number'&&typeof y==='number')?x-y:String(x).localeCompare(String(y)))});
+      changed=true;done.push('sorted by '+hdr[c])}
+  }
+  const cnt=/(\d{1,3})\s+(?:more\s+|extra\s+|additional\s+|blank\s+|empty\s+)?rows/.exec(d);
+  if(/\b(blank|empty|template|clear|reset|fresh|new month|next month)\b/.test(d)){
+    const n=cnt?+cnt[1]:30,t=items[items.length-1];items=blankFrom(t,n);changed=true;done.push('cleared the data and kept '+n+' blank rows with your formulas');
+  }else if(cnt){
+    const n=+cnt[1],t=items[items.length-1];items=items.concat(blankFrom(t,n));changed=true;done.push('added '+n+' rows');
+  }
+  let data=items.map((it,i)=>it.r.map(v=>isF(v)?shiftF(v,first+i-it.o):v));
+  let nc=numCols(data,w);const allNum=nc.slice();
+  /* new columns */
+  const names=[],add=x=>String(x).split(/,|\band\b|&/).forEach(p=>{p=p.replace(/^\s*(a|an|the|new|extra)\s+/,'').replace(/\s+(to|with|in|on|for)\s+.*$/,'').replace(/[\"“”']/g,'').trim();if(p.length>1&&p.length<31&&!names.includes(p))names.push(p)});
+  const r1=/\bcolumns?\s*(?:called|named|for|:|-)\s*([^.;\n]+)/g,r2=/\badd\s+(?:a\s+|an\s+|new\s+)?([a-z0-9 %]{2,25}?)\s+columns?\b/g;
+  while(m=r1.exec(d))add(m[1]);while(m=r2.exec(d))add(m[1]);
+  const last=first+data.length-1;
+  names.forEach(nm=>{
+    const idx=w++;pre.forEach(r=>r.push(''));foot.forEach(r=>r.push(''));
+    pre[pre.length-1][idx]=nm.charAt(0).toUpperCase()+nm.slice(1);
+    const f=i=>{
+      const x=first+i,refs=nc.slice(0,6).map(c=>CL(c)+x);
+      if(/total|sum/.test(nm))return refs.length?'=SUM('+refs.join(',')+')':'';
+      if(/average|avg|mean/.test(nm))return refs.length?'=AVERAGE('+refs.join(',')+')':'';
+      if(/differ|variance|balance|remaining|net/.test(nm))return refs.length>1?'='+refs[0]+'-'+refs[1]:'';
+      if(/percent|%|share/.test(nm)&&nc.length){const c=nc[nc.length-1];return '=IFERROR('+CL(c)+x+'/SUM($'+CL(c)+'$'+first+':$'+CL(c)+'$'+last+'),0)'}
+      return '';
+    };
+    data.forEach((r,i)=>r.push(f(i)));
+    if(data.length&&f(0))allNum.push(idx);
+    changed=true;done.push('added column "'+pre[pre.length-1][idx]+'"');
+  });
+  /* totals row */
+  const wantTot=/total(s)?\s+row|totals?\s+(at\s+the\s+)?(bottom|end)|grand\s+total|sum\s+row|add\s+(a\s+)?totals?\b(?!\s+column)/.test(d);
+  if(data.length&&(wantTot||(foot.length&&changed))){
+    const t=Array(w).fill(''),lc=allNum.length?allNum.find(c=>!!c)||0:0;let lab=0;while(allNum.includes(lab)&&lab<w-1)lab++;
+    t[lab]='Total';allNum.forEach(c=>{t[c]='=SUM('+CL(c)+first+':'+CL(c)+last+')'});
+    foot=[t];if(wantTot)done.push('added a totals row');
+  }
+  /* summary sheet */
+  const mention=hl.findIndex((x,c)=>x.length>2&&d.includes(x)&&!allNum.includes(c));
+  if(data.length&&(/summar|pivot|group|breakdown|wise\b/.test(d)||(/\b(by|per)\b/.test(d)&&mention>=0))){
+    let cat=mention;
+    if(cat<0)for(let c=0;c<w;c++){const v=data.map(r=>r[c]).filter(x=>typeof x==='string'&&!isF(x)&&x);if(!allNum.includes(c)&&v.length&&new Set(v).size<v.length){cat=c;break}}
+    if(cat>=0){
+      const vals=[...new Set(data.map(r=>r[cat]).filter(x=>x!==''&&!isF(x)))].sort().slice(0,60);
+      const q2="'"+ms.name.replace(/'/g,"''")+"'!",rg=c=>q2+'$'+CL(c)+'$'+first+':$'+CL(c)+'$'+last,sc=allNum.slice(0,4);
+      const rows=[[hdr[cat],'Count'].concat(sc.map(c=>'Total '+hdr[c]))];
+      vals.forEach((v,i)=>{const x=i+2;rows.push([v,'=COUNTIF('+rg(cat)+',A'+x+')'].concat(sc.map(c=>'=SUMIF('+rg(cat)+',A'+x+','+rg(c)+')')))});
+      const e=vals.length+1;rows.push(['Total'].concat(Array.from({length:sc.length+1},(_,i)=>'=SUM('+CL(i+1)+'2:'+CL(i+1)+e+')')));
+      sheets.push({name:'Summary',rows});done.push('created a Summary sheet by '+hdr[cat]);
+    }
+  }
+  if(!done.length)return null;
+  ms.rows=pre.concat(data,foot);
+  return{spec:{title:RW.name.replace(/\.[^.]+$/,'')+' updated',sheets},note:done.join('; ')};
 }
 
 /* ---------- AI call with fallbacks ---------- */
@@ -343,7 +454,7 @@ function parseSpec(txt){
 function buildWb(spec){
   const wb=XLSX.utils.book_new(),used=new Set();
   spec.sheets.slice(0,8).forEach((sh,i)=>{
-    const rows=(sh.rows||[]).slice(0,200).map(r=>(Array.isArray(r)?r:[r]).map(v=>v==null?'':v));
+    const rows=(sh.rows||[]).slice(0,5000).map(r=>(Array.isArray(r)?r:[r]).map(v=>v==null?'':v));
     const ws=XLSX.utils.aoa_to_sheet(rows);
     Object.keys(ws).forEach(k=>{
       if(k[0]==='!')return;
@@ -412,11 +523,13 @@ $('#buildbtn').onclick=async()=>{
   const q=$('#bp').value.trim(),btn=$('#buildbtn'),st=$('#bstatus');
   if(!q){st.textContent='Describe the spreadsheet you need first.';return}
   if(typeof XLSX==='undefined'){st.textContent='The spreadsheet library did not load. Check your connection and reload the page.';return}
+  if(RW){try{const rb=refBuild(q);if(rb){ready(rb.spec);st.textContent='Done: '+rb.note+'. Your reference file was used. Click "Download Excel file" to save it.';return}}catch(e){console.error(e)}}
   btn.disabled=true;st.textContent='Designing your spreadsheet...';
   try{
     const txt=await callAI(BSYS,withRef('b',q),45000);
     ready(parseSpec(txt));
   }catch(e){
+    if(RW){ready(refCopy());st.textContent='The AI service did not respond ('+e.message+'), and your request did not match a built-in action. Here is a clean copy of your file. Try wording like "add a Total column" or "summary by Category".';return}
     const k=localTpl(q);
     if(k){ready(TPL[k]);st.textContent='The AI service did not respond ('+e.message+'), so this is the closest built-in template. Edit the columns in Excel after downloading, or try again in a minute.'}
     else st.textContent='Could not generate that sheet ('+e.message+'). Try again, shorten the request, or start from a template above.';
